@@ -1,4 +1,5 @@
 // Cuerpo muscular 3D: carga, fibras, colores, capas y selección.
+import {crearSangre} from './sangre.js';
 import * as THREE from 'three';
 import {OrbitControls} from './lib/OrbitControls.js';
 import {crearSolver, crearEquipo, POSES} from './maniqui.js';
@@ -7,7 +8,7 @@ import {MeshoptDecoder} from './lib/meshopt_decoder.module.js';
 const NG = 72;
 const FIBRAS_PARS = `
 varying vec3 vQ; varying vec4 vA; varying float vG; varying float vF; varying float vS; varying vec3 vO;
-uniform float uPeel, uAO2, uAnySel, uPulse, uLuz;
+uniform float uPeel, uAO2, uAnySel, uPulse, uLuz, uT, uVe, uLat;
 float h13(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 // ruido con derivada: (valor, gradiente)
 vec4 nd(vec3 x){vec3 p=floor(x),w=fract(x);vec3 u=w*w*w*(w*(w*6.-15.)+10.),du=30.*w*w*(w*(w-2.)+1.);
@@ -70,6 +71,7 @@ vec3 carne=mix(fresco,trab,smoothstep(0.,.75,fk)*.96);
 vec3 tend=mix(vec3(.52,.44,.35),vec3(.80,.745,.655),clamp(.55+fFib*.5,0.,1.));
 tend=mix(tend,tend*vec3(1.,.55,.50),fk*.45);
 diffuseColor.rgb=mix(carne,tend,fTen);
+diffuseColor.rgb*=mix(1.,.58+.7*uLat,uVe*fk*(1.-fTen*.6));
 float gris=dot(diffuseColor.rgb,vec3(.4,.4,.2));
 diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb,vec3(gris),.55)*.5,uAnySel*(1.-step(.001,vS))*.85);
 diffuseColor.rgb*=1.+vS*.45*(1.-fk)*(1.-uLuz);
@@ -91,6 +93,8 @@ clearcoatSpecularIndirect*=ao2*ao; clearcoatSpecularDirect*=ao2;
       .replace('#include <emissivemap_fragment>', tipo ? `
 float rim=pow(1.-abs(dot(normalize(normal),normalize(vViewPosition))),2.6);
 totalEmissiveRadiance+=vec3(1.,.03,.015)*fk*(1.-fTen)*(.055+.05*uPulse)*(1.-uAnySel*(1.-step(.001,vS))*.8);
+if(uVe>.01&&fk>.12){ float dc=distance(vO,vec3(0.,1.26,.03)); float on=pow(.5+.5*cos(dc*17.-uT*5.2),5.); vec4 r1=nd(vO*vec3(62.,40.,62.)),r2=nd(vO*135.+4.); float red=smoothstep(.09,.0,abs(r1.x-.5))+.6*smoothstep(.09,.0,abs(r2.x-.5));
+ totalEmissiveRadiance+=vec3(1.,.035,.02)*uVe*fk*(1.-fTen*.8)*(uLat*.42+on*.10)+vec3(1.,.16,.09)*uVe*fk*red*(.06+on*.62)*(1.-fTen*.6); }
 totalEmissiveRadiance+=vec3(1.,.72,.58)*rim*vS*mix(.5,.16,fk)*(1.-.7*uLuz);` : '');
   };
   if (tipo === 2) m.defines = {...m.defines, PIEL_SUP: 1};
@@ -133,7 +137,7 @@ export async function crearCuerpo(canvas, {alTocar, progreso}) {
   key.position.set(-1.1, 1.5, 1.6); rim.position.set(1.8, .9, -1.5); rim2.position.set(-2, .2, -1.2);
   const luces = new THREE.Group(); luces.add(key, rim, rim2, key.target, rim.target, rim2.target); esc.add(luces);
 
-  const U = {uF: {value: new Float32Array(NG)}, uSel: {value: -1}, uSelK: {value: 0}, uPeel: {value: 0}, uAO2: {value: 0}, uAnySel: {value: 0}, uPulse: {value: 0}, uLuz: {value: 0}, uPosa: {value: 0}, uOff: {value: Array.from({length: NG}, () => new THREE.Vector3())}};
+  const U = {uF: {value: new Float32Array(NG)}, uSel: {value: -1}, uSelK: {value: 0}, uPeel: {value: 0}, uAO2: {value: 0}, uAnySel: {value: 0}, uPulse: {value: 0}, uLuz: {value: 0}, uPosa: {value: 0}, uT: {value: 0}, uVe: {value: 0}, uLat: {value: 0}, uOff: {value: Array.from({length: NG}, () => new THREE.Vector3())}};
   const DQ = [0, 1].map(() => Array.from({length: 38}, (_, i) => new THREE.Vector4(0, 0, 0, i % 2 ? 0 : 1))), UL = {...U, uDQ: {value: DQ[0]}}, UR = {...U, uDQ: {value: DQ[1]}};
   const mats = [0, 1, 2].map(t => material(t, UL)), matsR = [0, 1, 2].map(t => material(t, UR)), cuerpo = new THREE.Group(), mallas = {};
   for (const k in M.ranges) { const [a, n] = M.ranges[k], g = new THREE.BufferGeometry(); for (const t in base.attributes) g.setAttribute(t, base.attributes[t]); g.setIndex(base.index); g.setDrawRange(a, n); g.boundingSphere = base.boundingSphere;
@@ -142,7 +146,7 @@ export async function crearCuerpo(canvas, {alTocar, progreso}) {
   const cabeza = new THREE.Group(); cuerpo.add(cabeza);
   const ojoM = new THREE.MeshPhysicalMaterial({color: '#d9d2c8', roughness: .18, clearcoat: 1, clearcoatRoughness: .05}), iris = new THREE.MeshPhysicalMaterial({color: '#1d120c', roughness: .1, clearcoat: 1});
   for (const s of [1, -1]) { const o = new THREE.Mesh(new THREE.SphereGeometry(.0112, 28, 20), ojoM), z = M.eyeb[1][2] - .0205; o.position.set(s * M.eye[0] * .97, M.eye[1], z); const p = new THREE.Mesh(new THREE.SphereGeometry(.0058, 20, 14), iris); p.position.set(0, -.0004, .0061); o.add(p); cabeza.add(o); }
-  const mundo = new THREE.Group(); esc.add(mundo); mundo.add(cuerpo);
+  const mundo = new THREE.Group(); esc.add(mundo); mundo.add(cuerpo); const sangre = crearSangre({grupos: M.groups, P, G, vb, nv: M.nv, DQ, GIRO, uPosa: U.uPosa}); mundo.add(sangre.g); const quietud = matchMedia('(prefers-reduced-motion: reduce)').matches; const latir = dt => { const ve = ej ? Math.max(0, (mez - .7) / .3) : 0; sangre.paso(dt, ve); U.uT.value = sangre.U.uT.value; U.uVe.value = ve; U.uLat.value = quietud ? .3 : sangre.U.uLat.value; };
   // sombra en el piso
   let sombra;
   { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 4, 64, 64, 62); g.addColorStop(0, 'rgba(0,0,0,.6)'); g.addColorStop(.5, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); const p = new THREE.Mesh(new THREE.PlaneGeometry(.85, .6), new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false})); p.rotation.x = -Math.PI / 2; p.position.y = .002; mundo.add(p); sombra = p; }
@@ -203,7 +207,7 @@ export async function crearCuerpo(canvas, {alTocar, progreso}) {
   function fase(t, T) { const s = T[0] + T[1] + T[2] + T[3]; t %= s; return t < T[0] ? [suave(t / T[0]), 0] : t < T[0] + T[1] ? [1, 0] : t < T[0] + T[1] + T[2] ? [1 - suave((t - T[0] - T[1]) / T[2]), 1] : [0, 1]; }
   function cuadro(k) { const S = sol.resolver(sol.pose(ej.id, k)); ponerHuesos(S, suave(mez)); ej.eq.mover(S, sol); const e = suave(Math.max(0, mez * 1.6 - .6)); for (const m of ej.eq.mats) { m.opacity = e; m.transparent = e < 1; } ej.eq.g.visible = e > .01; const c = ej.centro; sombra.position.set(c.x * mez, .002, (c.z - .0) * mez); sombra.scale.set(1 + (ej.tam.x * 1.5 - 1) * mez, 1 + (ej.tam.z * 2.2 - 1) * mez, 1); }
   function limites(id) { const a = new THREE.Vector3(9, 9, 9), b = new THREE.Vector3(-9, 0, -9); for (const k of [0, .5, 1]) { const S = sol.resolver(sol.pose(id, k)); [S.L, S.R].forEach((l, s) => { const add = v => { const x = s ? -v.x : v.x; a.min(new THREE.Vector3(x, v.y, v.z)); b.max(new THREE.Vector3(x, v.y, v.z)); }; l.pos.forEach(add); add(l.agarre); add(sol.enHueso(l, 'cabeza', new THREE.Vector3(0, 1.71, .02))); add(sol.enHueso(l, 'puntas', new THREE.Vector3(.09, .01, .12))); }); } a.y = Math.min(a.y, 0); if (POSES[id].x.some(x => x[0] === 'barra' && x[1] >= 1 || /barrafija/.test(x[0]))) { a.x = Math.min(a.x, -.78); b.x = Math.max(b.x, .78); } return [a, b]; }
-  function animar(dt) { if (!ej) return; mez += Math.sign(mezD - mez) * Math.min(Math.abs(mezD - mez), dt * 1.25); if (mez > .85 && !quieto) ej.t += dt * ritmo; const f = fase(ej.t, POSES[ej.id].t); if (mezD === 0 && mez === 0) { mundo.remove(ej.eq.g); ej.eq.soltar(); ej = null; U.uPosa.value = 0; sombra.position.set(0, .002, 0); sombra.scale.set(1, 1, 1); cabeza.position.set(0, 0, 0); cabeza.quaternion.identity(); sucio = 3; return; } cuadro(f[0]); if (onFase && mezD) onFase(f[1], f[0], Math.floor(ej.t / POSES[ej.id].t.reduce((x, y) => x + y))); sucio = 2; }
+  function animar(dt) { latir(dt); if (!ej) return; mez += Math.sign(mezD - mez) * Math.min(Math.abs(mezD - mez), dt * 1.25); if (mez > .85 && !quieto) ej.t += dt * ritmo; const f = fase(ej.t, POSES[ej.id].t); if (mezD === 0 && mez === 0) { mundo.remove(ej.eq.g); ej.eq.soltar(); ej = null; U.uPosa.value = 0; sombra.position.set(0, .002, 0); sombra.scale.set(1, 1, 1); cabeza.position.set(0, 0, 0); cabeza.quaternion.identity(); sucio = 3; return; } cuadro(f[0]); if (onFase && mezD) onFase(f[1], f[0], Math.floor(ej.t / POSES[ej.id].t.reduce((x, y) => x + y))); sucio = 2; }
 
   let abajo = null, dedos = 0;
   canvas.addEventListener('pointerdown', e => { dedos++; abajo = dedos === 1 ? {x: e.clientX, y: e.clientY, t: performance.now()} : null; });
@@ -254,7 +258,7 @@ export async function crearCuerpo(canvas, {alTocar, progreso}) {
     abrirRA, moverRA() { ra?.mover(); }, cerrarRA() { ra?.cerrar(); }, dormir(v) { dormido = v; if (!v) sucio = 4; },
     grupos: M.groups, info, camara: cam, control: ctl, pintar, U,
     margen(px) { if (px !== margen) { margen = px; vista(); } },
-    colores(f) { meta.fill(0); for (const g in f) { const i = M.groups.indexOf(g); if (i >= 0) meta[i] = f[g]; } sucio = 3; },
+    colores(f) { meta.fill(0); for (const g in f) { const i = M.groups.indexOf(g); if (i >= 0) meta[i] = f[g]; } if (Object.keys(f).length) sangre.hacia(f); sucio = 3; },
     capa(c) { capa = c; obj.peel = c === 2 ? 0 : 1; obj.ao2 = c === 2 ? 0 : 1; sucio = 3; }, get capaActual() { return capa; },
     frente(ms) { ir(0, ms); }, espalda(ms) { ir(Math.PI, ms); }, girar(v) { giro = v; },
     get angulo() { return Math.atan2(cam.position.x - ctl.target.x, cam.position.z - ctl.target.z); },
@@ -270,7 +274,7 @@ export async function crearCuerpo(canvas, {alTocar, progreso}) {
     camEjercicio(ms) { if (!ej) return; const [az, al] = POSES[ej.id].cam.map(v => v * Math.PI / 180), c = ej.centro.clone(), t = ej.tam, f = Math.tan(cam.fov * Math.PI / 360), an = Math.abs(Math.cos(az)) * t.x + Math.abs(Math.sin(az)) * t.z + .30, h = t.y * Math.cos(al) + Math.sin(al) * (Math.abs(Math.sin(az)) * t.x + Math.abs(Math.cos(az)) * t.z) + .16, prof = .5 * (Math.abs(Math.sin(az)) * t.x + Math.abs(Math.cos(az)) * t.z), d = Math.max(h / (2 * f) * (H / Math.max(1, H - margen - 30)), an / (2 * f * W / H)) + prof * .6; giro = false; volar(new THREE.Vector3(Math.sin(az) * Math.cos(al), Math.sin(al), Math.cos(az) * Math.cos(al)).multiplyScalar(d).add(c), c, ms); },
     hueso(n) { return sol.resolver(sol.pose(ej.id, 0 + ej.t / POSES[ej.id].t[0])).L.pos[sol.I[n]]; },
     get haciendo() { return ej?.id || null; }, pausa(v) { quieto = v; }, velocidad(v) { ritmo = v; },
-    _k(id, k, az, eqv) { if (!ej || ej.id !== id) this.ejercicio(id); mez = mezD = 1; quieto = true; ej.t = k * POSES[id].t[0]; cuadro(k); if (eqv === false) ej.eq.g.visible = false; vuelo = null; const m = margen; this.camEjercicio(1); if (az !== undefined) vuelo.s1.theta = az; cam.position.setFromSpherical(vuelo.s1).add(vuelo.t1); ctl.target.copy(vuelo.t1); vuelo = null; ctl.enableDamping = false; ctl.update(); U.uF.value.set(meta); pintar(); },
+    _k(id, k, az, eqv, seg) { if (!ej || ej.id !== id) this.ejercicio(id); mez = mezD = 1; quieto = true; ej.t = k * POSES[id].t[0]; cuadro(k); if (eqv === false) ej.eq.g.visible = false; vuelo = null; const m = margen; this.camEjercicio(1); if (az !== undefined) vuelo.s1.theta = az; cam.position.setFromSpherical(vuelo.s1).add(vuelo.t1); ctl.target.copy(vuelo.t1); vuelo = null; ctl.enableDamping = false; ctl.update(); U.uF.value.set(meta); if (seg) { sangre.U.uT.value = seg; } latir(0); pintar(); },
     enfocar(ids, ms = 1100) { const a = new THREE.Vector3(9, 9, 9), b = a.clone().negate(); let z = 0; for (const g of ids) { const o = info[M.groups.indexOf(g)]; a.min(o.min); b.max(o.max); z += o.n.z; } const w = b.x * 2, h = b.y - a.y, f = Math.tan(cam.fov * Math.PI / 360), t = new THREE.Vector3(0, (a.y + b.y) / 2, 0), d = Math.max(.9, h * 1.3 / (2 * f) * (H / Math.max(1, H - margen - 40)), w * 1.12 / (2 * f * W / H)), s = z < 0 ? -1 : 1; giro = false; volar(new THREE.Vector3(.18 * d * s, t.y + d * .06, d * s), t, ms); },
     despertar() { sucio = 3; }
   }; return api;

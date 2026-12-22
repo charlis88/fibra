@@ -182,5 +182,5 @@ N = crearNutricion({$, D: () => D, guardar, t, es: () => !en, loc, abrir, aviso,
 guardar(); idioma(); pintarEstado(); pausa(false);
 try {
   C = await crearCuerpo($('#lienzo'), {progreso: k => { $('#carga b').style.width = k * 100 + '%'; }, alTocar(g, h) { if (g) verMusculo(g, h); else if (sel) cerrar(); }});
-  C.margen(margenBase()); C.frente(1); C.girar(!matchMedia('(prefers-reduced-motion: reduce)').matches); $('#carga').hidden = true; $('#lienzo').classList.add('listo'); pintarEstado(); window.C = C; window.ok = 1;
+  C.margen(margenBase()); C.frente(1); C.girar(!matchMedia('(prefers-reduced-motion: reduce)').matches); $('#carga').hidden = true; $('#lienzo').classList.add('listo'); pintarEstado(); window.C = C; window.ok = 1; { const h = decodeURIComponent(location.hash.slice(1)); if (EJERCICIOS[h]) verEjercicio(h, 'cuerpo'); }
 } catch (e) { console.error(e); $('#cargaT').textContent = t('No se pudo cargar el cuerpo 3D. Revisa tu conexión y vuelve a abrir la app.', 'The 3D body could not load. Check your connection and open the app again.'); }
